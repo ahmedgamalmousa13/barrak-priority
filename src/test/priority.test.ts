@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSheetDate } from "@/lib/dates";
-import { buildAlerts, buildDashboard, buildPriorities } from "@/lib/priority";
+import { buildAlerts, buildDashboard, buildPriorities, loadNeed, rankLoading } from "@/lib/priority";
 import {
   DEFAULT_BOOST_CODES,
   DEFAULT_GATE_CODES,
@@ -145,5 +145,69 @@ describe("sheet dates", () => {
     expect(parseSheetDate("15-Feb", TODAY)).toBe("2026-02-15");
     expect(parseSheetDate("2026-12-20 8:47:08", TODAY)).toBe("2026-12-20");
     expect(parseSheetDate("", TODAY)).toBeNull();
+  });
+});
+
+describe("loading rank", () => {
+  const done = (key: string, branch: string, qty: number, doneDate: string) =>
+    order({ orderKey: key, stage: "done", branch, qty, doneDate });
+  const loadSnap = (orders: Order[]): Snapshot => ({
+    ...snap(orders),
+    branches: [
+      { branch: "Dammam", region: "East", routeOrder: 3, priority: "normal" },
+      { branch: "Khobar", region: "East", routeOrder: 1, priority: "normal" },
+      { branch: "Jeddah", region: "West", routeOrder: 1, priority: "normal" },
+      { branch: "Abha", region: "South", routeOrder: 1, priority: "normal" },
+    ],
+    regionReady: [],
+  });
+
+  it("says in plain Arabic what a region needs for a full load", () => {
+    expect(loadNeed(23, DEFAULT_VEHICLE).sentence).toBe("ناقص بابين على عربية كاملة");
+    expect(loadNeed(24, DEFAULT_VEHICLE).sentence).toBe("ناقص باب واحد على عربية كاملة");
+    expect(loadNeed(5, DEFAULT_VEHICLE).sentence).toBe("ناقص 20 باب على عربية كاملة");
+    expect(loadNeed(25, DEFAULT_VEHICLE).sentence).toBe("حمولة عربية كاملة جاهزة");
+    expect(loadNeed(31, DEFAULT_VEHICLE)).toMatchObject({ extra: 6, sentence: "حمولة عربية كاملة جاهزة + 6 أبواب زيادة" });
+    expect(loadNeed(50, DEFAULT_VEHICLE)).toMatchObject({ vehicle: "trailer", capacity: 70, sentence: "ناقص 20 باب على تريلا" });
+    expect(loadNeed(70, DEFAULT_VEHICLE).sentence).toBe("حمولة تريلا كاملة جاهزة");
+  });
+
+  it("ranks by closeness to a full load plus oldest wait, and numbers the regions", () => {
+    const ranked = rankLoading(
+      loadSnap([
+        done("e", "Dammam", 24, "2026-12-19"), // nearly full, waited 1 day
+        done("w", "Jeddah", 5, "2026-12-19"), // far from full, waited 1 day
+        done("s", "Abha", 5, "2026-12-08"), // far from full, waited 12 days (urgent at 10)
+      ]),
+    );
+    expect(ranked.map((r) => [r.rank, r.region])).toEqual([
+      [1, "South"], // overdue wait counts as much as a full load
+      [2, "East"],
+      [3, "West"],
+    ]);
+    expect(ranked[0]?.urgent).toBe(true);
+    expect(ranked[2]?.urgent).toBe(false);
+  });
+
+  it("orders branches inside a region by route order", () => {
+    const [east] = rankLoading(loadSnap([done("a", "Dammam", 2, "2026-12-18"), done("b", "Khobar", 3, "2026-12-19")]));
+    expect(east?.branches.map((b) => [b.routeOrder, b.branch])).toEqual([
+      [1, "Khobar"],
+      [3, "Dammam"],
+    ]);
+  });
+
+  it("flags done dates older than 60 days and leaves them out of the wait factor", () => {
+    const ranked = rankLoading(
+      loadSnap([
+        done("old", "Dammam", 5, "2026-06-01"), // 202 days: a date to check, not a real wait
+        done("ok", "Khobar", 5, "2026-12-17"),
+        done("w", "Jeddah", 10, "2026-12-12"),
+      ]),
+    );
+    const east = ranked.find((r) => r.region === "East");
+    expect(east).toMatchObject({ staleOrders: 1, rankWaitDays: 3, urgent: false });
+    expect(east?.branches.find((b) => b.branch === "Dammam")?.orders[0]?.stale).toBe(true);
+    expect(ranked[0]?.region).toBe("West");
   });
 });

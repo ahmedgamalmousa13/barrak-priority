@@ -9,6 +9,7 @@ import {
   type Settings,
   type Snapshot,
   type Stage,
+  type Vehicle,
 } from "./sheet-types";
 
 const clamp01 = (n: number) => (Number.isFinite(n) ? Math.min(1, Math.max(0, n)) : 0);
@@ -364,6 +365,107 @@ export function buildLoading(snapshot: Snapshot): LoadingRegion[] {
     });
   }
   return out.sort((a, b) => b.readyQty - a.readyQty);
+}
+
+/** A done date older than this is treated as a data problem, not as a real wait. */
+export const STALE_DONE_DAYS = 60;
+
+/** Arabic door count: باب واحد، بابين، 3 أبواب، 11 باب. */
+export function doorsAr(n: number): string {
+  if (n === 1) return "باب واحد";
+  if (n === 2) return "بابين";
+  return n >= 3 && n <= 10 ? `${n} أبواب` : `${n} باب`;
+}
+
+export interface LoadNeed {
+  /** The vehicle the region is filling: a trailer once ready doors reach the trailer start quantity. */
+  vehicle: "truck" | "trailer";
+  capacity: number;
+  /** Doors still missing for a full load; 0 when the load is complete. */
+  missing: number;
+  /** Doors beyond one full load. */
+  extra: number;
+  sentence: string;
+}
+
+export function loadNeed(readyQty: number, vehicle: Vehicle): LoadNeed {
+  const truck = vehicle.truck || 25;
+  const trailer = vehicle.trailer || 70;
+  const useTrailer = readyQty >= (vehicle.trailerStartQty || 50);
+  const capacity = useTrailer ? trailer : truck;
+  const missing = Math.max(0, capacity - readyQty);
+  const extra = Math.max(0, readyQty - capacity);
+  const name = useTrailer ? "تريلا" : "عربية";
+  const sentence =
+    missing > 0
+      ? `ناقص ${doorsAr(missing)} على ${useTrailer ? "تريلا" : "عربية كاملة"}`
+      : `حمولة ${name} كاملة جاهزة` + (extra > 0 ? ` + ${doorsAr(extra)} زيادة` : "");
+  return { vehicle: useTrailer ? "trailer" : "truck", capacity, missing, extra, sentence };
+}
+
+export interface RankedLoadingBranch extends Omit<LoadingBranch, "orders"> {
+  /** Oldest wait among orders whose done date is not stale. */
+  rankWaitDays: number | null;
+  orders: { order: Order; waitDays: number | null; stale: boolean }[];
+}
+
+export interface RankedLoadingRegion {
+  rank: number;
+  region: string;
+  readyQty: number;
+  need: LoadNeed;
+  /** Oldest believable wait: done dates older than STALE_DONE_DAYS are left out. */
+  rankWaitDays: number | null;
+  urgentDays: number;
+  urgent: boolean;
+  /** Orders whose done date is older than STALE_DONE_DAYS. */
+  staleOrders: number;
+  /** Region_Ready_Qty itself carries a done date older than STALE_DONE_DAYS. */
+  staleRegionDate: boolean;
+  /** 0-100: half for closeness to a full load, half for the oldest wait against the urgent limit. */
+  score: number;
+  branches: RankedLoadingBranch[];
+}
+
+/** Regions by loading priority: closeness to a full load plus oldest believable wait, highest first. */
+export function rankLoading(snapshot: Snapshot): RankedLoadingRegion[] {
+  const vehicle = snapshot.settings.vehicle;
+  const fresh = (days: number | null): days is number => days !== null && days <= STALE_DONE_DAYS;
+  const oldest = (waits: (number | null)[]) => {
+    const ok = waits.filter(fresh);
+    return ok.length ? Math.max(...ok) : null;
+  };
+  const ranked = buildLoading(snapshot).map((region) => {
+    const branches = region.branches.map(
+      (b): RankedLoadingBranch => ({
+        ...b,
+        rankWaitDays: oldest(b.orders.map((o) => o.waitDays)),
+        orders: b.orders.map((o) => ({ ...o, stale: o.waitDays !== null && o.waitDays > STALE_DONE_DAYS })),
+      }),
+    );
+    const staleOrders = branches.reduce((n, b) => n + b.orders.filter((o) => o.stale).length, 0);
+    const rankWaitDays = oldest([...branches.map((b) => b.rankWaitDays), region.oldestWaitDays]);
+    const need = loadNeed(region.readyQty, vehicle);
+    const urgentDays =
+      need.vehicle === "trailer" ? vehicle.trailerUrgentDays || 8 : vehicle.truckUrgentDays || 10;
+    const fill = clamp01(region.readyQty / need.capacity);
+    const wait = clamp01((rankWaitDays ?? 0) / urgentDays);
+    return {
+      rank: 0,
+      region: region.region,
+      readyQty: region.readyQty,
+      need,
+      rankWaitDays,
+      urgentDays,
+      urgent: rankWaitDays !== null && rankWaitDays >= urgentDays,
+      staleOrders,
+      staleRegionDate: staleOrders === 0 && region.oldestWaitDays !== null && !fresh(region.oldestWaitDays),
+      score: Math.round(50 * fill + 50 * wait),
+      branches,
+    };
+  });
+  ranked.sort((a, b) => b.score - a.score || b.readyQty - a.readyQty || a.region.localeCompare(b.region));
+  return ranked.map((r, i) => ({ ...r, rank: i + 1 }));
 }
 
 export interface CountRow {
