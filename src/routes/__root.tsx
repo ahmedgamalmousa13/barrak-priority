@@ -1,4 +1,4 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   Outlet,
   Link,
@@ -12,7 +12,10 @@ import { useEffect, type ReactNode } from "react";
 
 import appCss from "../styles.css?url";
 import { AppShell } from "../components/app-shell";
+import { PinGate } from "../components/pin-gate";
 import { Toaster } from "../components/ui/sonner";
+import type { PinStatus } from "../lib/pin";
+import { getPinStatus } from "../lib/pin.functions";
 import { snapshotQuery } from "../lib/snapshot-query";
 import { reportLovableError } from "../lib/lovable-error-reporting";
 
@@ -112,8 +115,13 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
       },
     ],
   }),
-  // The sheet is read once on the server; its result travels to the browser with the page.
-  loader: ({ context }) => context.queryClient.ensureQueryData(snapshotQuery),
+  // The PIN is checked first; the sheet is read only for an unlocked device, once on the server,
+  // and its result travels to the browser with the page.
+  loader: async ({ context }) => {
+    const pin = await getPinStatus();
+    const snapshot = pin.unlocked ? await context.queryClient.ensureQueryData(snapshotQuery) : null;
+    return { pin, snapshot };
+  },
   shellComponent: RootShell,
   component: RootComponent,
   notFoundComponent: NotFoundComponent,
@@ -136,19 +144,28 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
-  const initial = Route.useLoaderData();
+  const { pin, snapshot } = Route.useLoaderData();
   // Seed the browser's cache from the server read, so the first paint matches the server's.
-  if (queryClient.getQueryData(snapshotQuery.queryKey) === undefined) {
-    queryClient.setQueryData(snapshotQuery.queryKey, initial);
+  if (snapshot && queryClient.getQueryData(snapshotQuery.queryKey) === undefined) {
+    queryClient.setQueryData(snapshotQuery.queryKey, snapshot);
   }
 
   return (
     <QueryClientProvider client={queryClient}>
       {/* Required: nested routes render here. Removing <Outlet /> breaks all child routes. */}
-      <AppShell>
-        <Outlet />
-      </AppShell>
+      <Gate pin={pin} />
       <Toaster position="top-center" dir="rtl" richColors />
     </QueryClientProvider>
+  );
+}
+
+/** Shows the PIN screen until this device is unlocked, and again if its session ends. */
+function Gate({ pin }: { pin: PinStatus }) {
+  const { data } = useQuery({ ...snapshotQuery, enabled: pin.unlocked });
+  if (!pin.unlocked || data?.status === "locked") return <PinGate configured={pin.configured} />;
+  return (
+    <AppShell>
+      <Outlet />
+    </AppShell>
   );
 }

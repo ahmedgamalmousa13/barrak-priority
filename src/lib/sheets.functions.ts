@@ -1,9 +1,12 @@
 import { createServerFn } from "@tanstack/react-start";
+import { setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
+import { isUnlocked } from "./pin.server";
 import { ConnectionError, appendReason, loadSnapshot, resolveReasonRow } from "./sheets.server";
 import type { SnapshotResult, WriteResult } from "./sheet-types";
 
 const CONNECTION_MESSAGE = "ربط Google Sheets غير مفعّل أو يحتاج إلى إعادة تفويض.";
+const LOCKED_MESSAGE = "انتهت الجلسة. أدخل الرقم السري من جديد.";
 const GENERIC_MESSAGE = "تعذّر الوصول إلى الشيت الآن. حاول مرة أخرى بعد قليل.";
 
 function failure(error: unknown): string {
@@ -13,7 +16,10 @@ function failure(error: unknown): string {
 
 export const getSnapshot = createServerFn({ method: "GET" }).handler(
   async (): Promise<SnapshotResult> => {
+    setResponseHeader("Cache-Control", "no-store");
     try {
+      // The PIN gate: no sheet read or write happens for a device that is not unlocked.
+      if (!(await isUnlocked())) return { status: "locked" };
       return { status: "ok", snapshot: await loadSnapshot() };
     } catch (error) {
       return error instanceof ConnectionError
@@ -39,6 +45,7 @@ export const saveReason = createServerFn({ method: "POST" })
   .inputValidator((d) => reasonInput.parse(d))
   .handler(async ({ data }): Promise<WriteResult> => {
     try {
+      if (!(await isUnlocked())) return { ok: false, message: LOCKED_MESSAGE };
       const problem = await appendReason(data);
       return problem ? { ok: false, message: problem } : { ok: true };
     } catch (error) {
@@ -50,6 +57,7 @@ export const resolveReason = createServerFn({ method: "POST" })
   .inputValidator((d) => z.object({ reasonId: z.string().trim().min(1).max(80) }).parse(d))
   .handler(async ({ data }): Promise<WriteResult> => {
     try {
+      if (!(await isUnlocked())) return { ok: false, message: LOCKED_MESSAGE };
       const problem = await resolveReasonRow(data.reasonId);
       return problem ? { ok: false, message: problem } : { ok: true };
     } catch (error) {

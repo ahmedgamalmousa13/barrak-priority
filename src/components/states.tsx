@@ -45,6 +45,7 @@ function Problem({ icon, title, body }: { icon: ReactNode; title: string; body: 
 /** Renders a page only when the sheet was read; otherwise the connection or error state. */
 export function DataGate({ children }: { children: (snapshot: Snapshot) => ReactNode }) {
   const { data } = useSuspenseQuery(snapshotQuery);
+  if (data.status === "locked") return null;
   if (data.status === "connection") {
     return (
       <Problem

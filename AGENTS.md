@@ -31,5 +31,6 @@ use the editor.
 
 ## Project rules
 
-- The Google Sheet is the only data store, reached server-side through the Lovable connector gateway in `src/lib/sheets.server.ts`; all writes go through that file and only to the `Delay_Reasons` tab. Why: the production system owns order stages.
+- The Google Sheet is the only store for operations data, reached server-side through the Lovable connector gateway in `src/lib/sheets.server.ts`; all writes go through that file and only to the `Delay_Reasons` tab. Why: the production system owns order stages.
+- The PIN gate lives in `src/lib/pin.server.ts`: the salted hash is in the Lovable Cloud table `pin_settings` (service role only, no policies), the unlocked device is an encrypted cookie, and attempts are counted in the database. Every server function that touches the sheet calls `isUnlocked()` first. Why: the app has no accounts, so the server check is the only protection.
 - Scoring, alert, loading and dashboard rules are pure functions in `src/lib/priority.ts`, tested in `src/test/priority.test.ts`; screens only render their output. Why: the rules must be checkable without the sheet.

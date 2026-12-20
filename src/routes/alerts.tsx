@@ -1,11 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { DuplicateWarning, OrderFacts, Pill, ReasonLine } from "@/components/order-bits";
-import { ReasonDialog, ResolveButton } from "@/components/reason-dialog";
+import { useMemo } from "react";
+import { Pill } from "@/components/order-bits";
+import { OrderMasterDetail, type OrderEntry, type OrderSection } from "@/components/order-master-detail";
 import { DataGate, EmptyState } from "@/components/states";
-import { Button } from "@/components/ui/button";
-import { buildAlerts, type AlertItem } from "@/lib/priority";
-import type { Order, Snapshot } from "@/lib/sheet-types";
+import { buildAlerts, stageAge, type AlertItem } from "@/lib/priority";
+import type { Snapshot } from "@/lib/sheet-types";
 import { snapshotQuery } from "@/lib/snapshot-query";
 
 export const Route = createFileRoute("/alerts")({
@@ -30,85 +29,70 @@ function AlertsPage() {
 }
 
 function Alerts({ snapshot }: { snapshot: Snapshot }) {
-  const [target, setTarget] = useState<Order | null>(null);
   const alerts = useMemo(() => buildAlerts(snapshot), [snapshot]);
-  return (
-    <div className="grid gap-6">
-      <AlertSection stage="holding" items={alerts.holding} onRecord={setTarget} />
-      <AlertSection stage="Proccing" items={alerts.proccing} onRecord={setTarget} />
-
-      <section className="grid gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-lg font-bold">
-            أسباب مسجلة لم تُحل <Pill>{alerts.recorded.length}</Pill>
-          </h2>
-          <p className="text-sm text-muted-foreground">
-            السبب المسجل يوقف التنبيه حتى تاريخ الجاهزية المتوقع أو حتى تسجيل الحل.
-          </p>
-        </div>
-        {alerts.recorded.length === 0 ? (
-          <EmptyState title="لا توجد أسباب مسجلة مفتوحة" />
-        ) : (
-          alerts.recorded.map(({ order, region, reason, inEffect }) => (
-            <article key={reason.reasonId} className="grid gap-3 rounded-lg border bg-card p-3" data-testid="recorded-card">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-base font-bold">{order.productTab}</p>
-                <Pill tone="dark">{order.stage}</Pill>
-                {inEffect ? <Pill tone="ok">التنبيه متوقف</Pill> : <Pill tone="danger">حلّ التاريخ المتوقع</Pill>}
-              </div>
-              <OrderFacts order={order} region={region} />
-              <ReasonLine reason={reason} />
-              <ResolveButton reasonId={reason.reasonId} />
-            </article>
-          ))
-        )}
-      </section>
-
-      <ReasonDialog order={target} settings={snapshot.settings} onClose={() => setTarget(null)} />
-    </div>
-  );
+  const stageSection = (stage: "holding" | "Proccing", items: AlertItem[]): OrderSection => ({
+    id: stage,
+    title: `متأخرة في ${stage}`,
+    countTone: items.length ? "danger" : "ok",
+    entries: items.map((item, i) => alertEntry(stage, item, i + 1)),
+    empty: { title: `لا توجد تنبيهات في ${stage}`, hint: "كل الطلبات ضمن الحد أو لها سبب مسجل." },
+  });
+  const sections: OrderSection[] = [
+    stageSection("holding", alerts.holding),
+    stageSection("Proccing", alerts.proccing),
+    {
+      id: "recorded",
+      title: "أسباب مسجلة لم تُحل",
+      hint: "السبب المسجل يوقف التنبيه حتى تاريخ الجاهزية المتوقع أو حتى تسجيل الحل.",
+      entries: alerts.recorded.map(
+        ({ order, region, reason, inEffect }): OrderEntry => ({
+          key: `recorded:${reason.reasonId}`,
+          order,
+          region,
+          ageDays: stageAge(order, snapshot.today),
+          metric: inEffect ? <Pill tone="ok">متوقف</Pill> : <Pill tone="danger">حلّ التاريخ</Pill>,
+          reason,
+          canRecord: false,
+          extra: (
+            <p className="text-xs font-semibold text-muted-foreground">
+              {inEffect
+                ? "التنبيه متوقف بسبب السبب المسجل أدناه."
+                : "حلّ تاريخ الجاهزية المتوقع: الطلب عاد إلى قائمة التنبيهات."}
+            </p>
+          ),
+        }),
+      ),
+      empty: { title: "لا توجد أسباب مسجلة مفتوحة" },
+    },
+  ];
+  return <OrderMasterDetail sections={sections} settings={snapshot.settings} />;
 }
 
-function AlertSection({
-  stage,
-  items,
-  onRecord,
-}: {
-  stage: "holding" | "Proccing";
-  items: AlertItem[];
-  onRecord: (order: Order) => void;
-}) {
-  return (
-    <section className="grid gap-3" aria-label={`تنبيهات ${stage}`}>
-      <h2 className="flex items-center gap-2 text-lg font-bold">
-        متأخرة في {stage} <Pill tone={items.length ? "danger" : "ok"}>{items.length}</Pill>
-      </h2>
-      {items.length === 0 ? (
-        <EmptyState title={`لا توجد تنبيهات في ${stage}`} hint="كل الطلبات ضمن الحد أو لها سبب مسجل." />
-      ) : (
-        items.map((item) => (
-          <article key={item.order.orderKey} className="grid gap-3 rounded-lg border-r-4 border-r-destructive border bg-card p-3" data-testid={`alert-${stage}`}>
-            <div className="flex flex-wrap items-center gap-2">
-              <p className="text-base font-bold">{item.order.productTab}</p>
-              <Pill tone="danger">
-                {item.ageDays} يوم · الحد {item.threshold}
-              </Pill>
-              <Pill>متأخر {item.ageDays - item.threshold} يوم</Pill>
-            </div>
-            <OrderFacts order={item.order} region={item.region} />
-            <DuplicateWarning order={item.order} />
-            {item.expiredReason ? (
-              <div>
-                <p className="mb-1 text-xs font-semibold text-destructive">حلّ تاريخ الجاهزية المتوقع للسبب السابق</p>
-                <ReasonLine reason={item.expiredReason} />
-              </div>
-            ) : null}
-            <Button className="h-12 text-base font-semibold" onClick={() => onRecord(item.order)}>
-              تسجيل سبب التأخير
-            </Button>
-          </article>
-        ))
-      )}
-    </section>
-  );
+function alertEntry(stage: "holding" | "Proccing", item: AlertItem, rank: number): OrderEntry {
+  const late = item.ageDays - item.threshold;
+  return {
+    key: `${stage}:${item.order.orderKey}`,
+    order: item.order,
+    region: item.region,
+    ageDays: item.ageDays,
+    rank,
+    metric: (
+      <span
+        className="inline-flex h-9 min-w-11 items-center justify-center rounded-md bg-destructive px-1.5 text-sm font-bold text-destructive-foreground tabular-nums"
+        data-testid="alert-age"
+        title="أيام التأخير بعد حد التنبيه"
+      >
+        +{late}
+      </span>
+    ),
+    status: item.expiredReason ? <Pill tone="warn">سبب سابق</Pill> : undefined,
+    reason: item.expiredReason,
+    canRecord: true,
+    extra: (
+      <p className="rounded-md border border-destructive/40 bg-destructive/5 px-2.5 py-2 text-sm font-semibold">
+        {item.ageDays} يوم في {stage} · حد التنبيه {item.threshold} يوم · متأخر {late} يوم
+        {item.expiredReason ? " · حلّ تاريخ الجاهزية المتوقع للسبب السابق" : ""}
+      </p>
+    ),
+  };
 }

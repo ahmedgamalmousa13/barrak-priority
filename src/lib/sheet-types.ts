@@ -103,6 +103,7 @@ export interface Snapshot {
 
 export type SnapshotResult =
   | { status: "ok"; snapshot: Snapshot }
+  | { status: "locked" }
   | { status: "connection"; message: string }
   | { status: "error"; message: string };
 
