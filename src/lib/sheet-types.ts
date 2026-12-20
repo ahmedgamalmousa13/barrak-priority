@@ -109,6 +109,13 @@ export type SnapshotResult =
 
 export type WriteResult = { ok: true } | { ok: false; message: string };
 
+/** Order keys that were saved and those that were not, with the first problem if any. */
+export interface BulkWriteResult {
+  saved: string[];
+  failed: string[];
+  message: string | null;
+}
+
 export const DEFAULT_WEIGHTS: Weights = { age: 35, region: 30, grouping: 15, branch: 10, load: 10 };
 
 export const DEFAULT_VEHICLE: Vehicle = {

@@ -11,7 +11,7 @@ import { reasonAsksForDate, type Order, type ReasonOption, type Settings } from 
 import { resolveReason, saveReason } from "@/lib/sheets.functions";
 import { snapshotQuery } from "@/lib/snapshot-query";
 
-const NAME_KEY = "supervisor-name";
+export const NAME_KEY = "supervisor-name";
 
 /** Inline reason buttons: one tap saves. Material, colour and accessories reasons first offer a date. */
 export function ReasonPicker({

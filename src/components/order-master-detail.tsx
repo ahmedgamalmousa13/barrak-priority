@@ -1,9 +1,11 @@
 import { ArrowRight, ChevronLeft, ChevronRight, Copy, ListChecks } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { BulkReasonDialog } from "@/components/bulk-reason";
 import { DuplicateWarning, Fact, Pill, ReasonLine, dims } from "@/components/order-bits";
 import { ReasonPicker, ResolveButton } from "@/components/reason-picker";
 import { EmptyState } from "@/components/states";
 import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
 import type { DelayReason, Order, Settings } from "@/lib/sheet-types";
 import { cn } from "@/lib/utils";
 
@@ -52,6 +54,24 @@ export function OrderMasterDetail({
   const [picked, setPicked] = useState<{ key: string; index: number } | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  // Selection is by order, and counts only orders the current filters show.
+  const visible = useMemo(() => {
+    const byOrder = new Map<string, OrderEntry>();
+    for (const e of flat) if (!byOrder.has(e.order.orderKey)) byOrder.set(e.order.orderKey, e);
+    return byOrder;
+  }, [flat]);
+  const chosen = [...visible.values()].filter((e) => selected.has(e.order.orderKey));
+  const chosenDoors = chosen.reduce((sum, e) => sum + e.order.qty, 0);
+  const toggle = (orderKey: string, on: boolean) =>
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (on) next.add(orderKey);
+      else next.delete(orderKey);
+      return next;
+    });
 
   // When the picked order leaves the list (a reason was saved), stay at the same position.
   let index = picked ? flat.findIndex((e) => e.key === picked.key) : -1;
@@ -76,13 +96,29 @@ export function OrderMasterDetail({
   }, [showSheet]);
 
   return (
-    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+    <div className={cn("grid items-start gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]", chosen.length > 0 && "pb-20")}>
       <div className="grid min-w-0 gap-4">
-        {toolbar ? (
-          <div className="sticky top-[68px] z-30 -mx-3 -mt-4 bg-background px-3 pt-3 pb-2 md:top-[116px] md:mx-0 md:px-0">
-            {toolbar}
+        <div className="sticky top-[68px] z-30 -mx-3 -mt-4 grid gap-2 bg-background px-3 pt-3 pb-2 md:top-[116px] md:mx-0 md:px-0">
+          {toolbar}
+          <div className="flex items-center gap-2">
+            <Button
+              variant="outline"
+              className="h-10 px-3 text-sm font-semibold"
+              disabled={visible.size === 0}
+              onClick={() => setSelected(new Set(visible.keys()))}
+            >
+              تحديد الكل ({visible.size})
+            </Button>
+            <Button
+              variant="ghost"
+              className="h-10 px-3 text-sm font-semibold"
+              disabled={chosen.length === 0}
+              onClick={() => setSelected(new Set())}
+            >
+              إلغاء التحديد
+            </Button>
           </div>
-        ) : null}
+        </div>
         {sections.map((section) =>
           section.entries.length === 0 && !section.empty ? null : (
             <section key={section.id} className="grid gap-2" aria-label={section.title}>
@@ -99,7 +135,21 @@ export function OrderMasterDetail({
                   {section.entries.map((entry) => {
                     const isCurrent = entry === current;
                     return (
-                      <li key={entry.key}>
+                      <li
+                        key={entry.key}
+                        className={cn(
+                          "flex items-stretch border-r-4 border-r-transparent",
+                          isCurrent && "md:border-r-warning md:bg-accent",
+                        )}
+                      >
+                        <label className="flex w-10 shrink-0 cursor-pointer items-center justify-center">
+                          <Checkbox
+                            className="size-5"
+                            aria-label={`تحديد الطلب ${entry.order.reference || entry.order.productTab}`}
+                            checked={selected.has(entry.order.orderKey)}
+                            onCheckedChange={(value) => toggle(entry.order.orderKey, value === true)}
+                          />
+                        </label>
                         <button
                           type="button"
                           data-testid="order-row"
@@ -109,10 +159,7 @@ export function OrderMasterDetail({
                             go(flat.indexOf(entry));
                             setSheetOpen(true);
                           }}
-                          className={cn(
-                            "grid min-h-14 w-full grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-2 border-r-4 border-r-transparent px-2 py-2 text-right transition-colors hover:bg-muted",
-                            isCurrent && "md:border-r-warning md:bg-accent",
-                          )}
+                          className="grid min-h-14 min-w-0 flex-1 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-center gap-2 py-2 pr-0 pl-2 text-right transition-colors hover:bg-muted"
                         >
                           <span className="text-center text-xs font-bold text-muted-foreground tabular-nums">
                             {entry.rank ?? "·"}
@@ -159,7 +206,7 @@ export function OrderMasterDetail({
                 <ArrowRight className="size-5" />
                 رجوع
               </Button>
-              <p className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-muted-foreground tabular-nums md:text-right">
+              <p data-testid="position" className="min-w-0 flex-1 truncate text-center text-sm font-semibold text-muted-foreground tabular-nums md:text-right">
                 {index + 1} من {flat.length}
               </p>
               <Button variant="outline" className="h-11 shrink-0 gap-1 px-3" disabled={index <= 0} onClick={() => go(index - 1)}>
@@ -191,6 +238,36 @@ export function OrderMasterDetail({
           </div>
         )}
       </aside>
+
+      {chosen.length > 0 ? (
+        <div
+          data-testid="bulk-bar"
+          className="fixed inset-x-0 bottom-16 z-40 border-t-4 border-warning bg-primary text-primary-foreground shadow-lg md:bottom-0"
+        >
+          <div className="mx-auto grid max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-3 px-3 py-2">
+            <p className="text-sm font-bold" role="status">
+              تم تحديد {chosen.length} طلب — مجموع {chosenDoors} باب
+            </p>
+            <Button variant="secondary" className="h-12 shrink-0 px-4 text-base font-bold" onClick={() => setBulkOpen(true)}>
+              تسجيل سبب للمحدد
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {bulkOpen && chosen.length > 0 ? (
+        <BulkReasonDialog
+          entries={chosen}
+          settings={settings}
+          onClose={() => setBulkOpen(false)}
+          onSaved={(orderKeys) =>
+            setSelected((prev) => {
+              const next = new Set(prev);
+              for (const key of orderKeys) next.delete(key);
+              return next;
+            })
+          }
+        />
+      ) : null}
     </div>
   );
 }

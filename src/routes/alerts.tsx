@@ -1,13 +1,17 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo } from "react";
+import { z } from "zod";
+import { ALL, ColorFilter } from "@/components/order-filters";
 import { Pill } from "@/components/order-bits";
 import { OrderMasterDetail, type OrderEntry, type OrderSection } from "@/components/order-master-detail";
 import { DataGate, EmptyState } from "@/components/states";
 import { buildAlerts, stageAge, type AlertItem } from "@/lib/priority";
+import { colorKey } from "@/lib/selection";
 import type { Snapshot } from "@/lib/sheet-types";
 import { snapshotQuery } from "@/lib/snapshot-query";
 
 export const Route = createFileRoute("/alerts")({
+  validateSearch: z.object({ color: z.string().optional() }),
   loader: ({ context }) => context.queryClient.ensureQueryData(snapshotQuery),
   head: () => ({
     meta: [
@@ -29,7 +33,15 @@ function AlertsPage() {
 }
 
 function Alerts({ snapshot }: { snapshot: Snapshot }) {
-  const alerts = useMemo(() => buildAlerts(snapshot), [snapshot]);
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const all = useMemo(() => buildAlerts(snapshot), [snapshot]);
+  const keep = (x: { order: { color: string } }) => !search.color || colorKey(x.order.color) === search.color;
+  const alerts = {
+    holding: all.holding.filter(keep),
+    proccing: all.proccing.filter(keep),
+    recorded: all.recorded.filter(keep),
+  };
   const stageSection = (stage: "holding" | "Proccing", items: AlertItem[]): OrderSection => ({
     id: stage,
     title: `متأخرة في ${stage}`,
@@ -65,7 +77,27 @@ function Alerts({ snapshot }: { snapshot: Snapshot }) {
       empty: { title: "لا توجد أسباب مسجلة مفتوحة" },
     },
   ];
-  return <OrderMasterDetail sections={sections} settings={snapshot.settings} />;
+  return (
+    <OrderMasterDetail
+      sections={sections}
+      settings={snapshot.settings}
+      toolbar={
+        <section className="rounded-lg border bg-card p-2 shadow-xs" aria-label="التصفية">
+          <ColorFilter
+            orders={[...all.holding, ...all.proccing, ...all.recorded].map((x) => x.order)}
+            value={search.color}
+            onChange={(v) =>
+              navigate({
+                to: ".",
+                replace: true,
+                search: (prev) => ({ ...prev, color: v && v !== ALL ? v : undefined }),
+              })
+            }
+          />
+        </section>
+      }
+    />
+  );
 }
 
 function alertEntry(stage: "holding" | "Proccing", item: AlertItem, rank: number): OrderEntry {

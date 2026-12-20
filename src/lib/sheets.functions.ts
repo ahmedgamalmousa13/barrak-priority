@@ -2,8 +2,8 @@ import { createServerFn } from "@tanstack/react-start";
 import { setResponseHeader } from "@tanstack/react-start/server";
 import { z } from "zod";
 import { isUnlocked } from "./pin.server";
-import { ConnectionError, appendReason, loadSnapshot, resolveReasonRow } from "./sheets.server";
-import type { SnapshotResult, WriteResult } from "./sheet-types";
+import { ConnectionError, appendReasons, loadSnapshot, resolveReasonRow } from "./sheets.server";
+import type { BulkWriteResult, SnapshotResult, WriteResult } from "./sheet-types";
 
 const CONNECTION_MESSAGE = "ربط Google Sheets غير مفعّل أو يحتاج إلى إعادة تفويض.";
 const LOCKED_MESSAGE = "انتهت الجلسة. أدخل الرقم السري من جديد.";
@@ -46,10 +46,41 @@ export const saveReason = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<WriteResult> => {
     try {
       if (!(await isUnlocked())) return { ok: false, message: LOCKED_MESSAGE };
-      const problem = await appendReason(data);
+      const { orderKey, stage, ...rest } = data;
+      const result = await appendReasons({ ...rest, orderKeys: [orderKey], expectedStage: stage });
+      const problem = result.failed[0]?.problem;
       return problem ? { ok: false, message: problem } : { ok: true };
     } catch (error) {
       return { ok: false, message: failure(error) };
+    }
+  });
+
+const bulkInput = z.object({
+  orderKeys: z.array(z.string().trim().min(1).max(300)).min(1).max(500),
+  reasonCode: z.string().trim().min(1).max(80),
+  note: z.string().trim().max(500),
+  recordedBy: z.string().trim().max(60),
+  expectedReadyDate: z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .nullable(),
+});
+
+/** One reason for many orders: one separate Delay_Reasons row per order, one batch append. */
+export const saveReasonBulk = createServerFn({ method: "POST" })
+  .inputValidator((d) => bulkInput.parse(d))
+  .handler(async ({ data }): Promise<BulkWriteResult> => {
+    const allFailed = (message: string): BulkWriteResult => ({ saved: [], failed: data.orderKeys, message });
+    try {
+      if (!(await isUnlocked())) return allFailed(LOCKED_MESSAGE);
+      const result = await appendReasons(data);
+      return {
+        saved: result.saved,
+        failed: result.failed.map((f) => f.orderKey),
+        message: result.failed[0]?.problem ?? null,
+      };
+    } catch (error) {
+      return allFailed(failure(error));
     }
   });
 

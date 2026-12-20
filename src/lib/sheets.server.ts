@@ -246,70 +246,132 @@ function reasonHeader(raw: Raw): string[] {
   return head;
 }
 
-export interface NewReason {
-  orderKey: string;
-  stage: "holding" | "Proccing";
+export interface NewReasons {
+  orderKeys: string[];
+  /** When set (single-order recording), the order must still be in this stage. */
+  expectedStage?: "holding" | "Proccing";
   reasonCode: string;
   note: string;
   recordedBy: string;
   expectedReadyDate: string | null;
 }
 
-/** Appends one row to Delay_Reasons. Returns a user-facing problem, or null on success. */
-export async function appendReason(input: NewReason): Promise<string | null> {
+export interface ReasonPlan {
+  /** One Delay_Reasons row per order, keyed by column name. */
+  rows: Row[];
+  saved: string[];
+  failed: { orderKey: string; problem: string }[];
+  /** Earlier active reasons of the saved orders; resolved so each order keeps one active reason. */
+  supersede: string[];
+}
+
+/** Pure: decides the rows to append. Every order gets its own row with its own key, product and stage. */
+export function planReasonWrite(
+  snapshot: Snapshot,
+  input: NewReasons,
+  timestamp: string,
+  newId: () => string,
+): ReasonPlan {
+  const plan: ReasonPlan = { rows: [], saved: [], failed: [], supersede: [] };
+  for (const orderKey of new Set(input.orderKeys)) {
+    const fail = (problem: string) => plan.failed.push({ orderKey, problem });
+    const order = snapshot.orders.find((o) => o.orderKey === orderKey);
+    if (!order) {
+      fail("الطلب غير موجود في Orders_Mirror. حدّث البيانات وحاول مرة أخرى.");
+      continue;
+    }
+    if (order.stage === "done" || (input.expectedStage && order.stage !== input.expectedStage)) {
+      fail("تغيّرت مرحلة الطلب. حدّث البيانات وحاول مرة أخرى.");
+      continue;
+    }
+    const options =
+      order.stage === "holding" ? snapshot.settings.holdingReasons : snapshot.settings.proccingReasons;
+    const option = options.find((o) => o.code === input.reasonCode);
+    if (!option) {
+      fail(`السبب غير موجود في قائمة أسباب ${order.stage}.`);
+      continue;
+    }
+    plan.rows.push({
+      reason_id: newId(),
+      order_key: order.orderKey,
+      product_tab: order.productTab,
+      stage: order.stage,
+      reason_code: option.code,
+      reason_label_ar: option.label,
+      note: input.note,
+      recorded_by: input.recordedBy,
+      recorded_at: timestamp,
+      reason_status: "active",
+      expected_ready_date: input.expectedReadyDate ?? "",
+      resolved_at: "",
+    });
+    plan.saved.push(order.orderKey);
+    for (const r of snapshot.reasons) {
+      if (r.orderKey === order.orderKey && r.stage === order.stage && r.status === "active") {
+        plan.supersede.push(r.reasonId);
+      }
+    }
+  }
+  return plan;
+}
+
+/** Marks Delay_Reasons rows resolved in one request. Returns how many rows were found. */
+async function markResolved(raw: Raw, reasonIds: string[], timestamp: string): Promise<number> {
+  const header = reasonHeader(raw);
+  const idCol = header.indexOf("reason_id");
+  const wanted = new Set(reasonIds);
+  const letter = (col: string) => String.fromCharCode(65 + header.indexOf(col));
+  const data: { range: string; values: string[][] }[] = [];
+  (raw.tables[1] ?? []).forEach((r, i) => {
+    if (i === 0 || !wanted.has(String(r[idCol] ?? "").trim())) return;
+    data.push({ range: `${WRITE_TAB}!${letter("reason_status")}${i + 1}`, values: [["resolved"]] });
+    data.push({ range: `${WRITE_TAB}!${letter("resolved_at")}${i + 1}`, values: [[timestamp]] });
+  });
+  if (data.length === 0) return 0;
+  await gateway(`/values:batchUpdate`, {
+    method: "POST",
+    body: JSON.stringify({ valueInputOption: "RAW", data }),
+  });
+  return data.length / 2;
+}
+
+export interface ReasonWriteResult {
+  saved: string[];
+  failed: { orderKey: string; problem: string }[];
+}
+
+/**
+ * Appends one Delay_Reasons row per order in a single batch append, then resolves the
+ * earlier active reasons of those orders so no order keeps two active reasons.
+ */
+export async function appendReasons(input: NewReasons): Promise<ReasonWriteResult> {
   const raw = await fetchRaw();
   const now = new Date();
-  const snapshot = buildSnapshot(raw, now);
-  const order = snapshot.orders.find((o) => o.orderKey === input.orderKey);
-  if (!order) return "الطلب غير موجود في Orders_Mirror. حدّث البيانات وحاول مرة أخرى.";
-  if (order.stage !== input.stage) return "تغيّرت مرحلة الطلب. حدّث البيانات وحاول مرة أخرى.";
-  const options =
-    input.stage === "holding" ? snapshot.settings.holdingReasons : snapshot.settings.proccingReasons;
-  const option = options.find((o) => o.code === input.reasonCode);
-  if (!option) return "السبب غير موجود في قائمة الأسباب.";
-
-  const values: Row = {
-    reason_id: `R-${now.getTime().toString(36)}-${crypto.randomUUID().slice(0, 6)}`,
-    order_key: order.orderKey,
-    product_tab: order.productTab,
-    stage: input.stage,
-    reason_code: option.code,
-    reason_label_ar: option.label,
-    note: input.note,
-    recorded_by: input.recordedBy,
-    recorded_at: riyadhTimestamp(now),
-    reason_status: "active",
-    expected_ready_date: input.expectedReadyDate ?? "",
-    resolved_at: "",
-  };
-  const row = reasonHeader(raw).map((col) => values[col] ?? "");
+  const timestamp = riyadhTimestamp(now);
+  const plan = planReasonWrite(
+    buildSnapshot(raw, now),
+    input,
+    timestamp,
+    () => `R-${now.getTime().toString(36)}-${crypto.randomUUID().slice(0, 6)}`,
+  );
+  if (plan.rows.length === 0) return { saved: [], failed: plan.failed };
+  const header = reasonHeader(raw);
   // RAW keeps notes as plain text, so a note can never become a formula.
   await gateway(`/values/${WRITE_TAB}!A:Z:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, {
     method: "POST",
-    body: JSON.stringify({ values: [row] }),
+    body: JSON.stringify({ values: plan.rows.map((row) => header.map((col) => row[col] ?? "")) }),
   });
-  return null;
+  try {
+    await markResolved(raw, plan.supersede, timestamp);
+  } catch (error) {
+    // The new rows are saved and the latest active reason wins, so the save still stands.
+    console.error("Could not resolve superseded reasons", error);
+  }
+  return { saved: plan.saved, failed: plan.failed };
 }
 
 /** Marks one Delay_Reasons row resolved. Returns a user-facing problem, or null on success. */
 export async function resolveReasonRow(reasonId: string): Promise<string | null> {
-  const raw = await fetchRaw();
-  const header = reasonHeader(raw);
-  const idCol = header.indexOf("reason_id");
-  const rows = raw.tables[1] ?? [];
-  const index = rows.findIndex((r, i) => i > 0 && String(r[idCol] ?? "").trim() === reasonId);
-  if (index < 1) return "السبب غير موجود في Delay_Reasons.";
-  const rowNumber = index + 1;
-  const letter = (col: string) => String.fromCharCode(65 + header.indexOf(col));
-  await gateway(`/values:batchUpdate`, {
-    method: "POST",
-    body: JSON.stringify({
-      valueInputOption: "RAW",
-      data: [
-        { range: `${WRITE_TAB}!${letter("reason_status")}${rowNumber}`, values: [["resolved"]] },
-        { range: `${WRITE_TAB}!${letter("resolved_at")}${rowNumber}`, values: [[riyadhTimestamp(new Date())]] },
-      ],
-    }),
-  });
-  return null;
+  const found = await markResolved(await fetchRaw(), [reasonId], riyadhTimestamp(new Date()));
+  return found === 0 ? "السبب غير موجود في Delay_Reasons." : null;
 }

@@ -3,11 +3,12 @@ import { Search } from "lucide-react";
 import { useMemo } from "react";
 import { z } from "zod";
 import { Pill, ReasonLine } from "@/components/order-bits";
+import { ALL, ColorFilter, Filter } from "@/components/order-filters";
 import { OrderMasterDetail, type OrderEntry, type OrderSection } from "@/components/order-master-detail";
 import { DataGate, EmptyState } from "@/components/states";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { buildPriorities, type HeldOrder, type RankedOrder } from "@/lib/priority";
+import { colorKey } from "@/lib/selection";
 import type { Order, Snapshot } from "@/lib/sheet-types";
 import { snapshotQuery } from "@/lib/snapshot-query";
 import { cn } from "@/lib/utils";
@@ -16,6 +17,7 @@ const searchSchema = z.object({
   product: z.string().optional(),
   branch: z.string().optional(),
   region: z.string().optional(),
+  color: z.string().optional(),
   q: z.string().optional(),
 });
 
@@ -41,8 +43,8 @@ function PrioritiesPage() {
   return <DataGate>{(snapshot) => <Priorities snapshot={snapshot} />}</DataGate>;
 }
 
-const ALL = "all";
-const uniq = (items: string[]) => [...new Set(items.filter(Boolean))].sort((a, b) => a.localeCompare(b));
+const uniq = (items: string[]) =>
+  [...new Set(items.filter(Boolean))].sort((a, b) => a.localeCompare(b)).map((v) => ({ value: v, label: v }));
 
 function Priorities({ snapshot }: { snapshot: Snapshot }) {
   const search = Route.useSearch();
@@ -59,9 +61,10 @@ function Priorities({ snapshot }: { snapshot: Snapshot }) {
     (!search.product || x.order.productTab === search.product) &&
     (!search.branch || x.order.branch === search.branch) &&
     (!search.region || x.region === search.region) &&
+    (!search.color || colorKey(x.order.color) === search.color) &&
     (!q || x.order.reference.toLowerCase().includes(q) || x.order.saleOrder.toLowerCase().includes(q));
 
-  const set = (key: "product" | "branch" | "region" | "q", value: string) =>
+  const set = (key: "product" | "branch" | "region" | "color" | "q", value: string) =>
     navigate({
       to: ".",
       replace: true,
@@ -111,10 +114,11 @@ function Priorities({ snapshot }: { snapshot: Snapshot }) {
               onChange={(e) => set("q", e.target.value)}
             />
           </div>
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-4 gap-1.5">
             <Filter label="المنتج" value={search.product} options={products} onChange={(v) => set("product", v)} />
             <Filter label="الفرع" value={search.branch} options={branches} onChange={(v) => set("branch", v)} />
             <Filter label="المنطقة" value={search.region} options={regions} onChange={(v) => set("region", v)} />
+            <ColorFilter orders={everything.map((x) => x.order)} value={search.color} onChange={(v) => set("color", v)} />
           </div>
         </section>
       }
@@ -205,32 +209,4 @@ function heldEntry(section: string, label: string, item: HeldOrder): OrderEntry 
       </p>
     ),
   };
-}
-
-function Filter({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string | undefined;
-  options: string[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <Select dir="rtl" value={value ?? ALL} onValueChange={onChange}>
-      <SelectTrigger aria-label={label} className="h-12 text-sm">
-        <SelectValue>{value ?? `${label}: الكل`}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value={ALL}>{label}: الكل</SelectItem>
-        {options.map((o) => (
-          <SelectItem key={o} value={o}>
-            {o}
-          </SelectItem>
-        ))}
-      </SelectContent>
-    </Select>
-  );
 }
