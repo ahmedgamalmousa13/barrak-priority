@@ -8,11 +8,31 @@
 // hosting already compresses at the edge.
 // You can pass additional config via defineConfig({ vite: { ... }, etc... }) if needed.
 import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+import { VitePWA } from "vite-plugin-pwa";
 
 export default defineConfig({
   tanstackStart: {
     // Redirect TanStack Start's bundled server entry to src/server.ts (our SSR error wrapper).
     // nitro/vite builds from this
     server: { entry: "server" },
+  },
+  vite: {
+    plugins: [
+      // Installability only: the worker keeps the app's own script and style files and never
+      // stores pages or sheet data, so nothing is readable on a locked device.
+      VitePWA({
+        registerType: "autoUpdate",
+        injectRegister: null,
+        manifest: false,
+        filename: "sw.js",
+        outDir: "dist/client",
+        devOptions: { enabled: false },
+        workbox: {
+          navigateFallback: null,
+          globPatterns: ["**/*.{js,css}"],
+          cleanupOutdatedCaches: true,
+        },
+      }),
+    ],
   },
 });

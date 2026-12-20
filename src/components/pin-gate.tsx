@@ -4,6 +4,8 @@ import { useServerFn } from "@tanstack/react-start";
 import { KeyRound, Loader2, Lock, ShieldCheck } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
+import { BRAND_AR, BRAND_EN, BrandMark } from "@/components/brand";
+import { InstallApp } from "@/components/install-app";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -85,15 +87,21 @@ export function PinGate({ configured }: { configured: boolean }) {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background px-4 py-8">
+    <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-background px-4 py-8">
       <form onSubmit={submit} className="grid w-full max-w-sm gap-4 rounded-lg border bg-card p-5 shadow-sm">
         <div className="hazard-stripe -mx-5 -mt-5 h-1.5 rounded-t-lg" />
         <div className="grid justify-items-center gap-2 text-center">
-          <span className="flex size-14 items-center justify-center rounded-full bg-primary text-primary-foreground">
-            {configured ? <Lock className="size-7" /> : <ShieldCheck className="size-7" />}
-          </span>
+          <BrandMark className="size-16" />
+          <div>
+            <p className="text-lg font-bold text-primary">{BRAND_AR}</p>
+            <p className="text-xs font-semibold tracking-wide text-muted-foreground" dir="ltr">
+              {BRAND_EN}
+            </p>
+          </div>
           <p className="text-sm font-semibold text-muted-foreground">أولويات الإنتاج وأسباب التأخير</p>
-          <h1 className="text-xl font-bold">{configured ? "أدخل الرقم السري" : "تعيين الرقم السري"}</h1>
+          <h1 className="flex items-center gap-2 text-xl font-bold">
+            {configured ? <Lock className="size-5 text-primary" /> : <ShieldCheck className="size-5 text-primary" />}
+            {configured ? "أدخل الرقم السري" : "تعيين الرقم السري"}</h1>
           <p className="text-sm text-muted-foreground">
             {configured
               ? "يبقى هذا الجهاز مفتوحاً 30 يوماً بعد الإدخال الصحيح."
@@ -121,6 +129,7 @@ export function PinGate({ configured }: { configured: boolean }) {
           {configured ? "دخول" : "حفظ الرقم السري"}
         </Button>
       </form>
+      <InstallApp className="w-full max-w-sm bg-card" />
     </div>
   );
 }

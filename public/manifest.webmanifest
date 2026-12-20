@@ -1,0 +1,19 @@
+{
+  "name": "أولويات الإنتاج — البراك",
+  "short_name": "أولويات الإنتاج",
+  "description": "متابعة أولويات الإنتاج وأسباب التأخير — البراك لأبواب الكراجات",
+  "id": "/",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "dir": "rtl",
+  "lang": "ar",
+  "theme_color": "#033470",
+  "background_color": "#f1f4f8",
+  "icons": [
+    { "src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icon-maskable-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

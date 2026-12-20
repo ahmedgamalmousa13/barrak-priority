@@ -18,6 +18,7 @@ import type { PinStatus } from "../lib/pin";
 import { getPinStatus } from "../lib/pin.functions";
 import { snapshotQuery } from "../lib/snapshot-query";
 import { reportLovableError } from "../lib/lovable-error-reporting";
+import { registerServiceWorker } from "../lib/pwa";
 
 function NotFoundComponent() {
   return (
@@ -98,6 +99,12 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         content: "متابعة أولويات الإنتاج في المصنع، تنبيهات التأخير وأسبابها، والأبواب الجاهزة بانتظار التحميل.",
       },
       { property: "og:type", content: "website" },
+      { name: "theme-color", content: "#033470" },
+      { name: "application-name", content: "أولويات الإنتاج" },
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-title", content: "أولويات الإنتاج" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
       { name: "twitter:card", content: "summary_large_image" },
       { name: "twitter:site", content: "@Lovable" },
     ],
@@ -106,7 +113,9 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
         rel: "stylesheet",
         href: appCss,
       },
-      { rel: "icon", href: "/favicon.ico", type: "image/x-icon" },
+      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "apple-touch-icon", href: "/apple-touch-icon.png" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -145,6 +154,9 @@ function RootShell({ children }: { children: ReactNode }) {
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
   const { pin, snapshot } = Route.useLoaderData();
+  useEffect(() => {
+    void registerServiceWorker();
+  }, []);
   // Seed the browser's cache from the server read, so the first paint matches the server's.
   if (snapshot && queryClient.getQueryData(snapshotQuery.queryKey) === undefined) {
     queryClient.setQueryData(snapshotQuery.queryKey, snapshot);

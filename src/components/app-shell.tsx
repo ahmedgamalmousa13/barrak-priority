@@ -2,6 +2,8 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BellRing, ClipboardList, LayoutDashboard, RefreshCw, Truck } from "lucide-react";
 import type { ReactNode } from "react";
+import { BRAND_AR, BrandMark } from "@/components/brand";
+import { InstallApp } from "@/components/install-app";
 import { PinControls } from "@/components/pin-gate";
 import { buildAlerts } from "@/lib/priority";
 import { snapshotQuery } from "@/lib/snapshot-query";
@@ -28,9 +30,12 @@ export function AppShell({ children }: { children: ReactNode }) {
     <div className="min-h-screen bg-background pb-24 md:pb-8">
       <header className="sticky top-0 z-40 bg-primary text-primary-foreground shadow-md">
         <div className="mx-auto grid h-16 max-w-5xl grid-cols-[minmax(0,1fr)_auto] items-center gap-2 px-3">
-          <div className="min-w-0">
-            <h1 className="truncate text-base font-bold sm:text-lg">أولويات الإنتاج وأسباب التأخير</h1>
-            <p className="truncate text-xs text-primary-foreground/75" data-testid="last-sync">
+          <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2.5">
+            <BrandMark inverted className="size-10" />
+            <div className="min-w-0 leading-tight">
+            <p className="truncate text-[11px] font-semibold text-primary-foreground/80">{BRAND_AR}</p>
+            <h1 className="truncate text-sm font-bold sm:text-base">أولويات الإنتاج وأسباب التأخير</h1>
+            <p className="truncate text-[11px] text-primary-foreground/75" data-testid="last-sync">
               {snapshot
                 ? snapshot.lastSync
                   ? `آخر مزامنة: ${snapshot.lastSync}` +
@@ -40,6 +45,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   ? "غير متصل بالشيت"
                   : "جارٍ التحميل…"}
             </p>
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
           <button
@@ -72,7 +78,10 @@ export function AppShell({ children }: { children: ReactNode }) {
         </nav>
       </header>
 
-      <main className="mx-auto max-w-5xl px-3 py-4">{children}</main>
+      <main className="mx-auto max-w-5xl px-3 py-4">
+        <InstallApp className="mb-3" />
+        {children}
+      </main>
 
       <nav
         className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t bg-card shadow-[0_-2px_10px_rgb(0_0_0/0.08)] md:hidden"
