@@ -1,6 +1,13 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { BellRing, ClipboardList, LayoutDashboard, RefreshCw, Truck } from "lucide-react";
+import {
+  BellRing,
+  Building2,
+  ClipboardList,
+  LayoutDashboard,
+  RefreshCw,
+  Truck,
+} from "lucide-react";
 import type { ReactNode } from "react";
 import { BRAND_AR, BrandMark } from "@/components/brand";
 import { InstallApp } from "@/components/install-app";
@@ -13,6 +20,7 @@ const TABS = [
   { to: "/", label: "أولويات اليوم", icon: ClipboardList },
   { to: "/alerts", label: "تنبيهات التأخير", icon: BellRing },
   { to: "/loading", label: "بانتظار التحميل", icon: Truck },
+  { to: "/branches", label: "الفروع", icon: Building2 },
   { to: "/dashboard", label: "لوحة المتابعة", icon: LayoutDashboard },
 ] as const;
 
@@ -33,31 +41,41 @@ export function AppShell({ children }: { children: ReactNode }) {
           <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-center gap-2.5">
             <BrandMark inverted className="size-10" />
             <div className="min-w-0 leading-tight">
-            <p className="truncate text-[11px] font-semibold text-primary-foreground/80">{BRAND_AR}</p>
-            <h1 className="truncate text-sm font-bold sm:text-base">أولويات الإنتاج وأسباب التأخير</h1>
-            <p className="truncate text-[11px] text-primary-foreground/75" data-testid="last-sync">
-              {snapshot
-                ? snapshot.lastSync
-                  ? `آخر مزامنة: ${snapshot.lastSync}` +
-                    (snapshot.lastSyncTotal ? ` · ${snapshot.lastSyncTotal} طلب مفتوح` : "")
-                  : "لا يوجد سجل مزامنة في Sync_Log"
-                : data
-                  ? "غير متصل بالشيت"
-                  : "جارٍ التحميل…"}
-            </p>
+              <p className="truncate text-[11px] font-semibold text-primary-foreground/80">
+                {BRAND_AR}
+              </p>
+              <h1 className="truncate text-sm font-bold sm:text-base">
+                أولويات الإنتاج وأسباب التأخير
+              </h1>
+              <p
+                className="truncate text-[11px] text-primary-foreground/75"
+                data-testid="last-sync"
+              >
+                {snapshot
+                  ? snapshot.lastSync
+                    ? `آخر مزامنة: ${snapshot.lastSync}` +
+                      (snapshot.lastSyncTotal ? ` · ${snapshot.lastSyncTotal} طلب مفتوح` : "")
+                    : "لا يوجد سجل مزامنة في Sync_Log"
+                  : data
+                    ? "غير متصل بالشيت"
+                    : "جارٍ التحميل…"}
+              </p>
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-          <button
-            type="button"
-            onClick={() => refetch()}
-            disabled={isFetching}
-            className="inline-flex h-11 shrink-0 items-center gap-2 rounded-md bg-primary-foreground/10 px-3 text-sm font-semibold transition-colors hover:bg-primary-foreground/20 disabled:opacity-60"
-          >
-            <RefreshCw aria-label="تحديث" className={cn("size-4", isFetching && "animate-spin")} />
-            <span className="hidden sm:inline">تحديث</span>
-          </button>
-          <PinControls />
+            <button
+              type="button"
+              onClick={() => refetch()}
+              disabled={isFetching}
+              className="inline-flex h-11 shrink-0 items-center gap-2 rounded-md bg-primary-foreground/10 px-3 text-sm font-semibold transition-colors hover:bg-primary-foreground/20 disabled:opacity-60"
+            >
+              <RefreshCw
+                aria-label="تحديث"
+                className={cn("size-4", isFetching && "animate-spin")}
+              />
+              <span className="hidden sm:inline">تحديث</span>
+            </button>
+            <PinControls />
           </div>
         </div>
         <div className="hazard-stripe h-1" />
@@ -84,7 +102,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </main>
 
       <nav
-        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-4 border-t bg-card shadow-[0_-2px_10px_rgb(0_0_0/0.08)] md:hidden"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t bg-card shadow-[0_-2px_10px_rgb(0_0_0/0.08)] md:hidden"
         aria-label="الشاشات"
       >
         {TABS.map((tab) => (
