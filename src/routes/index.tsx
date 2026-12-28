@@ -1,12 +1,14 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { Search } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronDown, Search, SlidersHorizontal } from "lucide-react";
+import { useMemo, useState } from "react";
 import { z } from "zod";
 import { Pill, ReasonLine } from "@/components/order-bits";
-import { ALL, ColorFilter, Filter } from "@/components/order-filters";
+import { ALL, ColorFilter, Filter, type FilterOption } from "@/components/order-filters";
 import { OrderMasterDetail, type OrderEntry, type OrderSection } from "@/components/order-master-detail";
 import { DataGate, EmptyState } from "@/components/states";
 import { Input } from "@/components/ui/input";
+import { Button } from "@/components/ui/button";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { buildPriorities, type HeldOrder, type RankedOrder } from "@/lib/priority";
 import { colorKey } from "@/lib/selection";
 import type { Order, Snapshot } from "@/lib/sheet-types";
@@ -71,6 +73,8 @@ function Priorities({ snapshot }: { snapshot: Snapshot }) {
       search: (prev) => ({ ...prev, [key]: value && value !== ALL ? value : undefined }),
     });
 
+  const activeFilters = [search.product, search.branch, search.region, search.color].filter(Boolean).length;
+
   const sections: OrderSection[] = [
     {
       id: "ranked",
@@ -87,7 +91,7 @@ function Priorities({ snapshot }: { snapshot: Snapshot }) {
       id: "waiting",
       title: "بانتظار الخامات",
       hint: "خارج المنافسة حتى يحل تاريخ الجاهزية المتوقع أو يُحل السبب.",
-      entries: model.waitingMaterials.filter(keep).map((item) => heldEntry("waiting", "خامات", item)),
+      entries: model.waitingMaterials.filter(keep).map((item) => heldEntry("waiting", "انتظار خامات", item)),
     },
     {
       id: "postponed",
@@ -102,23 +106,28 @@ function Priorities({ snapshot }: { snapshot: Snapshot }) {
       sections={sections}
       settings={snapshot.settings}
       toolbar={
-        <section className="grid gap-2 rounded-lg border bg-card p-2 shadow-xs" aria-label="التصفية">
-          <div className="relative">
-            <Search className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              type="search"
-              aria-label="بحث بالمرجع أو أمر البيع"
-              placeholder="بحث بالمرجع أو أمر البيع"
-              className="h-11 pr-9 text-base"
-              value={search.q ?? ""}
-              onChange={(e) => set("q", e.target.value)}
+        <section className="grid gap-2 rounded-lg border bg-card p-2 shadow-xs" aria-label="البحث والتصفية">
+          <div className="flex items-center gap-2">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute top-1/2 right-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                aria-label="بحث بالمرجع أو أمر البيع"
+                placeholder="ابحث بالمرجع أو أمر البيع"
+                className="h-11 pr-9 text-base"
+                value={search.q ?? ""}
+                onChange={(e) => set("q", e.target.value)}
+              />
+            </div>
+            <FilterSheet
+              activeCount={activeFilters}
+              products={products}
+              branches={branches}
+              regions={regions}
+              orders={everything.map((x) => x.order)}
+              search={search}
+              set={set}
             />
-          </div>
-          <div className="grid grid-cols-4 gap-1.5">
-            <Filter label="المنتج" value={search.product} options={products} onChange={(v) => set("product", v)} />
-            <Filter label="الفرع" value={search.branch} options={branches} onChange={(v) => set("branch", v)} />
-            <Filter label="المنطقة" value={search.region} options={regions} onChange={(v) => set("region", v)} />
-            <ColorFilter orders={everything.map((x) => x.order)} value={search.color} onChange={(v) => set("color", v)} />
           </div>
         </section>
       }
@@ -151,9 +160,9 @@ function rankedEntry({ item, rank }: { item: RankedOrder; rank: number }): Order
       </span>
     ),
     status: item.boostReason ? (
-      <Pill tone="warn">حمولة</Pill>
+      <Pill tone="warn">انتظار حمولة</Pill>
     ) : item.expiredReason ? (
-      <Pill tone="danger">عاد</Pill>
+      <Pill tone="danger">رجع للترتيب</Pill>
     ) : over ? (
       <Pill tone="danger">متأخر</Pill>
     ) : undefined,
@@ -167,28 +176,7 @@ function rankedEntry({ item, rank }: { item: RankedOrder; rank: number }): Order
         {item.boostReason ? (
           <p className="text-xs font-semibold text-warning-foreground">بانتظار حمولة المنطقة — السبب يرفع الدرجة مع اقتراب اكتمال الحمولة</p>
         ) : null}
-        <div className="rounded-md border bg-background p-2.5">
-          <p className="mb-2 text-xs font-bold text-muted-foreground">تفصيل الدرجة — {score} من 100 · حد التنبيه {item.threshold} يوم</p>
-          <ul className="grid gap-2">
-            {item.parts.map((part) => (
-              <li key={part.key}>
-                <div className="flex items-baseline justify-between gap-2 text-sm">
-                  <span className="font-semibold">{part.label}</span>
-                  <span className="shrink-0 font-bold tabular-nums">
-                    {part.points} / {part.weight}
-                  </span>
-                </div>
-                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-secondary">
-                  <div
-                    className="h-full rounded-full bg-primary"
-                    style={{ width: `${part.weight > 0 ? Math.min(100, (part.points / part.weight) * 100) : 0}%` }}
-                  />
-                </div>
-                <p className="mt-1 text-xs text-muted-foreground">{part.detail}</p>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ScoreBreakdown score={score} threshold={item.threshold} parts={item.parts} />
       </div>
     ),
   };
@@ -209,4 +197,97 @@ function heldEntry(section: string, label: string, item: HeldOrder): OrderEntry 
       </p>
     ),
   };
+}
+
+function FilterSheet({
+  activeCount,
+  products,
+  branches,
+  regions,
+  orders,
+  search,
+  set,
+}: {
+  activeCount: number;
+  products: FilterOption[];
+  branches: FilterOption[];
+  regions: FilterOption[];
+  orders: Order[];
+  search: { product?: string | undefined; branch?: string | undefined; region?: string | undefined; color?: string | undefined };
+  set: (key: "product" | "branch" | "region" | "color", value: string) => void;
+}) {
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button variant="outline" className="h-11 shrink-0 gap-1.5 px-3 text-sm font-semibold">
+          <SlidersHorizontal className="size-4" />
+          فلترة
+          {activeCount > 0 ? (
+            <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 text-[11px] font-bold text-primary-foreground">
+              {activeCount}
+            </span>
+          ) : null}
+        </Button>
+      </SheetTrigger>
+      <SheetContent side="bottom" className="max-h-[85vh] overflow-y-auto rounded-t-xl" dir="rtl">
+        <SheetHeader>
+          <SheetTitle>فلترة الطلبات</SheetTitle>
+          <SheetDescription>اختار المنتج أو الفرع أو المنطقة أو اللون.</SheetDescription>
+        </SheetHeader>
+        <div className="grid gap-3 px-1 pb-6">
+          <Filter label="المنتج" value={search.product} options={products} onChange={(v) => set("product", v)} />
+          <Filter label="الفرع" value={search.branch} options={branches} onChange={(v) => set("branch", v)} />
+          <Filter label="المنطقة" value={search.region} options={regions} onChange={(v) => set("region", v)} />
+          <ColorFilter orders={orders} value={search.color} onChange={(v) => set("color", v)} />
+        </div>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
+/** Score breakdown is collapsed by default so the card stays scannable. */
+function ScoreBreakdown({
+  score,
+  threshold,
+  parts,
+}: {
+  score: number;
+  threshold: number;
+  parts: RankedOrder["parts"];
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="rounded-md border bg-background">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 px-2.5 py-2.5 text-sm font-semibold"
+      >
+        ليه الترتيب ده؟ <span className="text-xs font-normal text-muted-foreground">{score} من 100 · حد التنبيه {threshold} يوم</span>
+        <ChevronDown className={cn("size-4 shrink-0 transition-transform", open && "rotate-180")} />
+      </button>
+      {open ? (
+        <ul className="grid gap-2 border-t px-2.5 py-2.5">
+          {parts.map((part) => (
+            <li key={part.key}>
+              <div className="flex items-baseline justify-between gap-2 text-sm">
+                <span className="font-semibold">{part.label}</span>
+                <span className="shrink-0 font-bold tabular-nums">
+                  {part.points} / {part.weight}
+                </span>
+              </div>
+              <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-secondary">
+                <div
+                  className="h-full rounded-full bg-primary"
+                  style={{ width: `${part.weight > 0 ? Math.min(100, (part.points / part.weight) * 100) : 0}%` }}
+                />
+              </div>
+              <p className="mt-1 text-xs text-muted-foreground">{part.detail}</p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
 }
